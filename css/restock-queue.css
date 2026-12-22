@@ -240,3 +240,20 @@
 #tab-to-restock .rq-item.rq-urgent,
 #tab-to-restock .rq-item.rq-urgent:hover { border-color: var(--danger-line); border-left-color: var(--danger); }
 #tab-to-restock .rq-item.rq-urgent:not(.rq-active) { background: var(--danger-bg); }
+
+/* Print make-list: header picker + the per-card button */
+#tab-to-restock .rq-header-bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
+#tab-to-restock .rq-print-controls { display: flex; align-items: center; gap: var(--sp-2); margin-left: auto; }
+#tab-to-restock .rq-print-controls select {
+  width: auto; font: inherit; font-size: 13px; padding: 5px 8px;
+  color: var(--text); background: var(--input-bg);
+  border: 1px solid var(--bdr); border-radius: var(--rad-sm);
+}
+#tab-to-restock .rq-print-btn {
+  font: inherit; font-size: 12px; padding: 5px 10px; cursor: pointer;
+  color: var(--text2); background: var(--card-bg);
+  border: 1px solid var(--bdr); border-radius: var(--rad-sm);
+}
+#tab-to-restock .rq-panel-actions .rq-print-btn { margin-top: 6px; }
+#tab-to-restock .rq-print-btn:hover { border-color: var(--accent); color: var(--text); }
+#tab-to-restock .rq-print-btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }

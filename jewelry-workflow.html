@@ -3720,6 +3720,15 @@
   <!-- Top: header -->
   <div class="rq-header-bar">
     <h2 class="rq-header-title">📦 Restock Queue</h2>
+    <div class="rq-print-controls">
+      <select id="rq-print-person" aria-label="Whose restock list to print">
+        <option value="">Print list for…</option>
+        <option>Vanessa</option>
+        <option>Stevie</option>
+        <option>Kyle</option>
+      </select>
+      <button class="rq-print-btn" onclick="rqPrintPerson()">🖨 Print</button>
+    </div>
   </div>
   <!-- Add item -->
   <div class="rq-add-bar" id="rq-add-bar">
@@ -3759,7 +3768,7 @@
 
 <link rel="stylesheet" href="css/prod-report.css?v=20260828a">
 
-<link rel="stylesheet" href="css/restock-queue.css?v=20261116a">
+<link rel="stylesheet" href="css/restock-queue.css?v=20261222a">
 <link rel="stylesheet" href="css/assortment.css?v=20260807a">
 
 <!-- ═══════════════════ SCRIPTS ═══════════════════ -->
@@ -3788,7 +3797,7 @@
 <script src="js/customer-messages.js?v=11"></script>
 <script src="js/order-messages.js?v=3"></script>
 <script src="js/push-notify.js?v=3"></script>
-<script src="js/restock.js?v=20261116a"></script>
+<script src="js/restock.js?v=20261222a"></script>
 <script src="js/restock-sessions.js?v=20260902a"></script>
 <script src="js/prod-report.js?v=20260828a"></script>
 <script src="js/supplier-history.js?v=20260729a"></script>

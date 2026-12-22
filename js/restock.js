@@ -2357,6 +2357,10 @@ function restockQueueRender() {
       ? '<button class="rq-split-btn" onclick="rqOpenSplit(\'' + safePid + '\')" title="Break this into smaller batches">✂ Split into batches</button>'
       : '';
 
+    var printBtn = pid
+      ? '<button class="rq-print-btn" onclick="rqPrintItem(\'' + safePid + '\')" title="Print what needs to be made">🖨 Print</button>'
+      : '';
+
     var matchRow = '';
     if (expanded) {
       if (editing) {
@@ -2371,6 +2375,7 @@ function restockQueueRender() {
           + '<div class="rq-panel-actions">'
           + '<button class="rq-edit-done-btn" onclick="rqExitEditMode(\'' + safePid + '\')">✓ Done editing</button>'
           + splitBtn
+          + printBtn
           + '</div>'
           + (splitOpen ? _rqSplitPanelHtml(pid, match) : '')
           + '</div>';
@@ -2381,6 +2386,7 @@ function restockQueueRender() {
           + '<div class="rq-panel-actions">'
           + '<button class="rq-edit-btn" onclick="rqEnterEditMode(\'' + safePid + '\')">✎ Edit</button>'
           + splitBtn
+          + printBtn
           + '</div>'
           + (splitOpen ? _rqSplitPanelHtml(pid, match) : '')
           + '</div>';
@@ -2420,6 +2426,7 @@ function restockQueueRender() {
         + '<div style="display:flex;align-items:center;gap:14px;margin-top:2px;">'
         + '<button class="rq-timer-notes-toggle" onclick="rqToggleTimerNotes(\'' + safePid + '\')">▾ notes</button>'
         + '<button class="rq-adjust-link" onclick="rqToggleAdjustStart(\'' + safePid + '\')">✎ adjust start</button>'
+        + printBtn
         + '</div>'
         + '<div class="rq-adjust-panel" id="rq-adjust-' + safePid + '">'
         + '<input type="datetime-local" class="rq-adjust-input" id="rq-adjust-input-' + safePid + '">'
@@ -2448,6 +2455,7 @@ function restockQueueRender() {
         + '<div id="rq-selected-' + safePid + '">' + _rqSelectedHTML(pid) + '</div>'
         + '<div class="rq-setup-footer">'
         + '<input type="datetime-local" class="rq-adjust-input" id="rq-sstart-' + safePid + '" value="' + startVal + '" onchange="rqSetupStartChange(\'' + safePid + '\',this.value)">'
+        + printBtn
         + '<button class="rq-setup-cancel-btn" onclick="rqCancelSetup(\'' + safePid + '\')">Cancel</button>'
         + '<button class="rq-start-confirm-btn" id="rq-confirm-' + safePid + '" onclick="rqStartTimerConfirm(\'' + safePid + '\')"' + (canStart ? '' : ' disabled') + '>▶ Start Timer</button>'
         + '</div>'
@@ -2483,6 +2491,136 @@ function restockQueueRender() {
     if (inp && s.query) { inp.value = s.query; }
     if (s._lastResults && s._lastResults.length) _rqRenderResults(pid, s._lastResults, s.query);
   });
+}
+
+// ── Print make-list ───────────────────────────────────────────────────────────
+// A paper copy of what a card (or everything assigned to one person) needs
+// made: every size with its quantity and a box to tick off at the bench.
+
+// The Square item(s) a card currently stands for. Mid-setup and mid-run the
+// live quantities sit on the setup/timer, not in _rqAutoMatches (which holds a
+// flattened placeholder then) — same precedence the on-screen panels use.
+function _rqPrintMatches(pid) {
+  var setup = _rqSetups[pid];
+  if (setup && setup.selectedItems.length) return setup.selectedItems;
+  var timer = _rqTimers[pid];
+  if (timer && timer.richMatch) return [timer.richMatch];
+  if (timer && timer.items && timer.items.length) return timer.items;
+  var match = _rqAutoMatches[pid];
+  return match && typeof match === 'object' ? [match] : [];
+}
+
+// [{ heading, rows: [{ label, qty }] }] for one card, one group per metal.
+// Sizes with no recognizable metal still get a group — dropping them would
+// print a list that is silently short.
+function _rqPrintGroups(item) {
+  var pid = item.notionPageId;
+  var matches = _rqPrintMatches(pid);
+  var groups = [];
+  matches.forEach(function(match) {
+    var sel = _rqSelectedVariantsFor(pid, match);
+    if (!sel.length) return;
+    var prefix = matches.length > 1 ? (match.name || '') : '';
+    var stoneList = _rqStoneOptionsFor(match);
+    var grouping = _rqGroupVariantsByMetal(sel);
+    // One size per metal: a heading over every single row just says it twice.
+    if (grouping && grouping.rows.every(function(r) {
+      return grouping.rows.filter(function(o) { return o.metal === r.metal; }).length === 1;
+    })) grouping = null;
+    var rows = grouping ? grouping.rows : sel.map(function(v) { return { variant: v, metal: null, label: v.name || '' }; });
+    var byMetal = {};
+    rows.forEach(function(r) {
+      var metal = r.metal ? _rqMetalDisplay(r.metal) : '';
+      var key = 'm:' + metal;
+      if (!byMetal[key]) {
+        byMetal[key] = { heading: [prefix, metal || (grouping ? 'Other' : '')].filter(Boolean).join(' – '), rows: [] };
+        groups.push(byMetal[key]);
+      }
+      var idx = r.variant.stoneIdx;
+      var stone = stoneList && idx !== undefined && idx !== null ? stoneList[idx] : null;
+      byMetal[key].rows.push({ label: r.label + (stone ? ' · ' + stone.name : ''), qty: r.variant.qty || 1 });
+    });
+  });
+  if (!groups.length && !matches.length) {
+    // Not matched to Square: the sizes may still be written in the title.
+    var parsed = _rqParseSizesFromText(item.text);
+    if (parsed) groups.push({ heading: '', rows: parsed.map(function(s) { return { label: s.name, qty: s.qty || 1 }; }) });
+  }
+  return groups;
+}
+
+function _rqPrintItemHtml(item) {
+  var pid = item.notionPageId;
+  var groups = _rqPrintGroups(item);
+  var note = _rqNotes[pid] || '';
+  var total = 0;
+  var body = groups.map(function(g) {
+    var sub = _rqUnitTotal(g.rows);
+    total += sub;
+    return '<div class="group">'
+      + (g.heading ? '<h3>' + _rqEsc(g.heading) + (groups.length > 1 ? ' <span>' + sub + ' pcs</span>' : '') + '</h3>' : '')
+      + '<div class="rows' + (g.rows.length > 8 ? ' two' : '') + '">'
+      + g.rows.map(function(r) {
+          return '<div class="row"><i class="box"></i><span class="size">' + _rqEsc(r.label) + '</span><b>' + r.qty + '</b></div>';
+        }).join('')
+      + '</div></div>';
+  }).join('');
+  if (!groups.length) body = '<div class="row"><i class="box"></i><span class="size">Quantity not set in the queue</span><b class="blank"></b></div>';
+  return '<section>'
+    + '<h2><span>' + _rqEsc(_rqShortName(item.text || '')) + (_rqUrgent[pid] ? ' <em>URGENT</em>' : '') + '</span>'
+    + (total ? '<span class="total">' + total + ' pcs</span>' : '') + '</h2>'
+    + body
+    + (note ? '<p class="note">Note: ' + _rqEsc(note) + '</p>' : '')
+    + '</section>';
+}
+
+function _rqPrintItems(items, who) {
+  // A card still being matched has no sizes yet and would print as "not set".
+  if (items.some(function(i) { return _rqAutoMatches[i.notionPageId] === '_loading_' && !_rqPrintMatches(i.notionPageId).length; })) {
+    toast('Sizes are still loading — try again in a moment', '⚠');
+    return;
+  }
+  var w = window.open('', '_blank');
+  if (!w) { toast('Allow pop-ups for this site to print', '⚠'); return; }
+  var date = new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8">'
+    + '<meta name="viewport" content="width=device-width,initial-scale=1"><title>Restock – ' + _rqEsc(who) + '</title><style>'
+    + '@page{margin:0.5in}*{box-sizing:border-box}'
+    + 'body{font:14px/1.35 Arial,Helvetica,sans-serif;color:#000;background:#fff;margin:0 auto;padding:16px;max-width:7.5in}'
+    + 'header{display:flex;justify-content:space-between;align-items:baseline;gap:16px;border-bottom:2px solid #000;padding-bottom:6px}'
+    + 'h1{font-size:20px;margin:0}section{margin-top:18px}'
+    + 'h2{display:flex;justify-content:space-between;gap:12px;font-size:17px;margin:0 0 4px;break-after:avoid}'
+    + 'h2 em{font-size:11px;font-style:normal;border:1.5px solid #000;padding:1px 5px;vertical-align:middle}'
+    + '.total{white-space:nowrap}h3{font-size:13px;margin:8px 0 2px;break-after:avoid}h3 span{font-weight:400}'
+    + '.rows.two{columns:2;column-gap:32px}'
+    + '.row{display:flex;align-items:center;gap:10px;padding:5px 0;border-bottom:1px solid #bbb;break-inside:avoid}'
+    + '.box{width:14px;height:14px;border:1.5px solid #000;flex:none}.size{flex:1}.row b{font-size:16px}'
+    + '.blank{width:48px;height:18px;border-bottom:1.5px solid #000}.note{margin:6px 0 0;white-space:pre-wrap}'
+    + 'button{font:inherit;padding:8px 16px;margin-bottom:14px}@media print{button{display:none}body{padding:0}}'
+    + '</style></head><body><button onclick="window.print()">Print</button>'
+    + '<header><h1>Restock – ' + _rqEsc(who) + '</h1><span>' + date + '</span></header>'
+    + items.map(_rqPrintItemHtml).join('')
+    + '</body></html>');
+  w.document.close();
+  w.focus();
+  setTimeout(function() { if (!w.closed) w.print(); }, 250);
+}
+
+function rqPrintItem(pid) {
+  var item = _rqSortedItems().filter(function(i) { return i.notionPageId === pid; })[0];
+  if (item) _rqPrintItems([item], _rqMeta.assignees[pid] || 'Unassigned');
+}
+
+// Header button: everything assigned to the person picked beside it.
+function rqPrintPerson() {
+  var sel = document.getElementById('rq-print-person');
+  var who = sel ? sel.value : '';
+  if (!who) { toast('Choose whose list to print', '⚠'); return; }
+  var items = _rqSortedItems().filter(function(i) {
+    return i.notionPageId && !i.done && _rqMeta.assignees[i.notionPageId] === who;
+  });
+  if (!items.length) { toast('Nothing is assigned to ' + who, '⚠'); return; }
+  _rqPrintItems(items, who);
 }
 
 // ── Timer start / stop ────────────────────────────────────────────────────────
